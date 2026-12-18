@@ -1,0 +1,44 @@
+[
+  {
+    "check_id": "security.rules.django-csrf-exempt-used",
+    "path": "target/introduction/apis.py",
+    "code": "@csrf_exempt",
+    "count": 5
+  },
+  {
+    "check_id": "security.rules.django-csrf-exempt-used",
+    "path": "target/introduction/mitre.py",
+    "code": "@csrf_exempt",
+    "count": 3
+  },
+  {
+    "check_id": "security.rules.django-csrf-exempt-used",
+    "path": "target/introduction/playground/A9/api.py",
+    "code": "@csrf_exempt",
+    "count": 1
+  },
+  {
+    "check_id": "security.rules.django-csrf-exempt-used",
+    "path": "target/introduction/playground/A9/archive.py",
+    "code": "@csrf_exempt",
+    "count": 1
+  },
+  {
+    "check_id": "security.rules.django-csrf-exempt-used",
+    "path": "target/introduction/views.py",
+    "code": "@csrf_exempt",
+    "count": 15
+  },
+  {
+    "check_id": "security.rules.python-eval-on-request-data",
+    "path": "target/introduction/views.py",
+    "code": "val=request.POST.get('val')",
+    "count": 1
+  },
+  {
+    "check_id": "security.rules.python-os-command-injection",
+    "path": "target/introduction/views.py",
+    "code": "process = subprocess.Popen(",
+    "count": 1
+  }
+]

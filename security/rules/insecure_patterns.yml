@@ -1,0 +1,70 @@
+rules:
+  - id: django-ssrf-user-controlled-request
+    languages: [python]
+    severity: ERROR
+    message: >
+      Потенційний SSRF (CWE-918): HTTP-запит виконується за URL, узятим прямо
+      з даних запиту користувача, без перевірки схеми/хоста за списком дозволених.
+      Зловмисник може змусити сервер звертатися до внутрішніх ресурсів.
+    metadata:
+      cwe: "CWE-918: Server-Side Request Forgery (SSRF)"
+      owasp: "A10:2021 Server-Side Request Forgery"
+      variant: "14"
+    patterns:
+      - pattern-either:
+          - pattern: requests.get($URL, ...)
+          - pattern: requests.post($URL, ...)
+          - pattern: requests.request($M, $URL, ...)
+          - pattern: urllib.request.urlopen($URL, ...)
+      - pattern-either:
+          - pattern: requests.$F(request.POST[...], ...)
+          - pattern: requests.$F(request.GET[...], ...)
+          - pattern: requests.$F(request.POST.get(...), ...)
+          - pattern: requests.$F(request.GET.get(...), ...)
+          - patterns:
+              - pattern: requests.$F($URL, ...)
+              - pattern-inside: |
+                  $URL = request.$SRC[...]
+                  ...
+          - patterns:
+              - pattern: requests.$F($URL, ...)
+              - pattern-inside: |
+                  $URL = request.$SRC.get(...)
+                  ...
+
+  - id: django-csrf-exempt-used
+    languages: [python]
+    severity: WARNING
+    message: >
+      Декоратор @csrf_exempt вимикає вбудований захист Django від CSRF (CWE-352).
+      Для операцій, що змінюють стан, це уможливлює підробку міжсайтових запитів.
+    metadata:
+      cwe: "CWE-352: Cross-Site Request Forgery (CSRF)"
+      owasp: "A01:2021 Broken Access Control"
+    pattern: "@csrf_exempt"
+
+  - id: python-eval-on-request-data
+    languages: [python]
+    severity: ERROR
+    message: >
+      Виклик eval() над даними запиту (CWE-95) дозволяє виконання довільного коду.
+    metadata:
+      cwe: "CWE-95: Eval Injection"
+    patterns:
+      - pattern-either:
+          - pattern: eval(request.POST.get(...))
+          - pattern: eval(request.POST[...])
+          - pattern: |
+              $X = request.POST.get(...)
+              ...
+              eval($X)
+
+  - id: python-os-command-injection
+    languages: [python]
+    severity: ERROR
+    message: >
+      Формування команди ОС конкатенацією з даними запиту та shell=True (CWE-78).
+    metadata:
+      cwe: "CWE-78: OS Command Injection"
+    patterns:
+      - pattern: subprocess.Popen($CMD, ..., shell=True, ...)

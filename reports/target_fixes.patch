@@ -1,0 +1,349 @@
+diff --git a/target/introduction/mitre.py b/target/introduction/mitre.py
+index 36f8ec4..30090d1 100644
+--- a/target/introduction/mitre.py
++++ b/target/introduction/mitre.py
+@@ -1,4 +1,6 @@
+ from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
++from django.conf import settings as _settings
++from introduction.security_fixes import is_valid_ip, safe_arithmetic
+ from django.shortcuts import render, redirect
+ from .views import authentication_decorator
+ from hashlib import md5
+@@ -163,7 +165,7 @@ def csrf_lab_login(request):
+                 'exp': datetime.datetime.utcnow() + datetime.timedelta(seconds=300),
+                 'iat': datetime.datetime.utcnow()
+             }
+-            cookie = jwt.encode(payload, 'csrf_vulneribility', algorithm='HS256')
++            cookie = jwt.encode(payload, _settings.CSRF_LAB_JWT_SECRET, algorithm='HS256')
+             response = redirect("/mitre/9/lab/transaction")
+             response.set_cookie('auth_cookiee', cookie)
+             return response
+@@ -176,7 +178,7 @@ def csrf_transfer_monei(request):
+     if request.method == 'GET':
+         try:
+             cookie = request.COOKIES['auth_cookiee']
+-            payload = jwt.decode(cookie, 'csrf_vulneribility', algorithms=['HS256'])
++            payload = jwt.decode(cookie, _settings.CSRF_LAB_JWT_SECRET, algorithms=['HS256'])
+             username = payload['username']
+             User = CSRF_user_tbl.objects.filter(username=username)
+             if not User:
+@@ -186,9 +188,12 @@ def csrf_transfer_monei(request):
+             return redirect('/mitre/9/lab/login')
+ 
+ def csrf_transfer_monei_api(request,recipent,amount):
+-    if request.method == "GET":
+-        cookie = request.COOKIES['auth_cookiee']
+-        payload = jwt.decode(cookie, 'csrf_vulneribility', algorithms=['HS256'])
++    if request.method == "POST":
++        try:
++            cookie = request.COOKIES['auth_cookiee']
++            payload = jwt.decode(cookie, _settings.CSRF_LAB_JWT_SECRET, algorithms=['HS256'])
++        except (KeyError, jwt.InvalidTokenError):
++            return redirect('/mitre/9/lab/login')
+         username = payload['username']
+         User = CSRF_user_tbl.objects.filter(username=username)
+         if not User:
+@@ -212,7 +217,10 @@ def csrf_transfer_monei_api(request,recipent,amount):
+ def mitre_lab_25_api(request):
+     if request.method == "POST":
+         expression = request.POST.get('expression')
+-        result = eval(expression)
++        try:
++            result = safe_arithmetic(expression)
++        except Exception:
++            return JsonResponse({'error': 'Недозволений вираз'}, status=400)
+         return JsonResponse({'result': result})
+     else:
+         return redirect('/mitre/25/lab/')
+@@ -227,7 +235,9 @@ def mitre_lab_17(request):
+     return render(request, 'mitre/mitre_lab_17.html')
+ 
+ def command_out(command):
+-    process = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
++    if isinstance(command, str):
++        command = command.split()
++    process = subprocess.Popen(command, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+     return process.communicate()
+     
+ 
+@@ -235,8 +245,9 @@ def command_out(command):
+ def mitre_lab_17_api(request):
+     if request.method == "POST":
+         ip = request.POST.get('ip')
+-        command = "nmap " + ip 
+-        res, err = command_out(command)
++        if not is_valid_ip(ip):
++            return HttpResponseBadRequest("Некоректна IP-адреса")
++        res, err = command_out(["nmap", ip])
+         res = res.decode()
+         err = err.decode()
+         pattern = "STATE SERVICE.*\\n\\n"
+diff --git a/target/introduction/security_fixes.py b/target/introduction/security_fixes.py
+new file mode 100644
+index 0000000..19f7f90
+--- /dev/null
++++ b/target/introduction/security_fixes.py
+@@ -0,0 +1,111 @@
++import ast
++import ipaddress
++import operator
++import socket
++from urllib.parse import urlparse
++
++import requests
++from requests.adapters import HTTPAdapter
++from urllib3.connection import HTTPConnection, HTTPSConnection
++from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
++from urllib3.exceptions import NewConnectionError
++
++_ALLOWED_SCHEMES = {"http", "https"}
++
++
++def _is_public_ip(value) -> bool:
++    ip = ipaddress.ip_address(value)
++    return not (ip.is_private or ip.is_loopback or ip.is_link_local
++                or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
++
++
++def is_safe_external_url(url: str) -> bool:
++    try:
++        parsed = urlparse(url)
++    except Exception:
++        return False
++    if parsed.scheme not in _ALLOWED_SCHEMES or not parsed.hostname:
++        return False
++    host = parsed.hostname
++    try:
++        infos = socket.getaddrinfo(host, None)
++    except Exception:
++        return False
++    return all(_is_public_ip(info[4][0]) for info in infos)
++
++
++class _PeerCheckMixin:
++    def _new_conn(self):
++        sock = super()._new_conn()
++        peer = sock.getpeername()[0]
++        if not _is_public_ip(peer):
++            sock.close()
++            raise NewConnectionError(self, f"Заборонена адреса призначення: {peer}")
++        return sock
++
++
++class _GuardedHTTPConnection(_PeerCheckMixin, HTTPConnection):
++    pass
++
++
++class _GuardedHTTPSConnection(_PeerCheckMixin, HTTPSConnection):
++    pass
++
++
++class _GuardedHTTPPool(HTTPConnectionPool):
++    ConnectionCls = _GuardedHTTPConnection
++
++
++class _GuardedHTTPSPool(HTTPSConnectionPool):
++    ConnectionCls = _GuardedHTTPSConnection
++
++
++class _GuardedAdapter(HTTPAdapter):
++    def init_poolmanager(self, *args, **kwargs):
++        super().init_poolmanager(*args, **kwargs)
++        self.poolmanager.pool_classes_by_scheme = {
++            "http": _GuardedHTTPPool,
++            "https": _GuardedHTTPSPool,
++        }
++
++
++def safe_get(url: str, timeout: float = 5):
++    if not is_safe_external_url(url):
++        raise ValueError("URL відхилено")
++    with requests.Session() as session:
++        session.trust_env = False
++        adapter = _GuardedAdapter()
++        session.mount("http://", adapter)
++        session.mount("https://", adapter)
++        return session.get(url, timeout=timeout, allow_redirects=False)
++
++
++def is_valid_ip(value: str) -> bool:
++    try:
++        ipaddress.ip_address((value or "").strip())
++        return True
++    except ValueError:
++        return False
++
++
++_ALLOWED_OPS = {
++    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
++    ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv,
++    ast.Mod: operator.mod, ast.Pow: operator.pow, ast.USub: operator.neg,
++    ast.UAdd: operator.pos,
++}
++
++
++def safe_arithmetic(expression: str):
++    def _eval(node):
++        if isinstance(node, ast.Expression):
++            return _eval(node.body)
++        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
++            return node.value
++        if isinstance(node, ast.BinOp) and type(node.op) in _ALLOWED_OPS:
++            return _ALLOWED_OPS[type(node.op)](_eval(node.left), _eval(node.right))
++        if isinstance(node, ast.UnaryOp) and type(node.op) in _ALLOWED_OPS:
++            return _ALLOWED_OPS[type(node.op)](_eval(node.operand))
++        raise ValueError("Недозволений вираз")
++    tree = ast.parse(expression, mode="eval")
++    return _eval(tree)
+diff --git a/target/introduction/templates/mitre/csrf_dashboard.html b/target/introduction/templates/mitre/csrf_dashboard.html
+index 02aad58..4cd3e78 100644
+--- a/target/introduction/templates/mitre/csrf_dashboard.html
++++ b/target/introduction/templates/mitre/csrf_dashboard.html
+@@ -10,20 +10,19 @@
+ <div class="jumbotron">
+     <h4 style="text-align:center"> Money transfer </h4>
+     <div class="login" style="display: flex;justify-content: center;flex-direction: row;}">
+-        <div class="box">
+-            
+-            <input id="input1" type="text" name="recipient" placeholder="recipient"><br>
+-            <input id="input2" type="integer" name="amount" placeholder="Amount"><br>
+-            <button style="margin-top:20px" class="btn btn-info" onclick="handleSubmit()"> Transfer </button>
+-        </div>
++        <form class="box" method="post" onsubmit="return handleSubmit(this)">
++            {% csrf_token %}
++            <input id="input1" type="text" name="recipient" placeholder="recipient" required><br>
++            <input id="input2" type="number" name="amount" placeholder="Amount" min="1" required><br>
++            <button style="margin-top:20px" class="btn btn-info" type="submit"> Transfer </button>
++        </form>
+     </div>
+     <script>
+-        function handleSubmit(){
+-            var recipent = document.getElementById('input1').value
+-            var amount = document.getElementById('input2').value
+-            var url = "/mitre/9/lab/api/"+recipent+"/"+amount 
+-            console.log(url)
+-            window.location.href = url
++        function handleSubmit(form){
++            var recipent = encodeURIComponent(document.getElementById('input1').value)
++            var amount = encodeURIComponent(document.getElementById('input2').value)
++            form.action = "/mitre/9/lab/api/" + recipent + "/" + amount
++            return true
+         }
+     </script>
+ </div>
+diff --git a/target/introduction/views.py b/target/introduction/views.py
+index c0cd7fe..d33747d 100644
+--- a/target/introduction/views.py
++++ b/target/introduction/views.py
+@@ -24,11 +24,9 @@ from django.views.decorators.csrf import csrf_exempt
+ from django.template import loader
+ from django.template.loader import render_to_string
+ import subprocess
+-import pickle
+ import base64
+ import yaml
+ import json
+-from dataclasses import dataclass
+ import uuid
+ from .utility import filter_blog, customHash
+ import jwt
+@@ -193,11 +191,7 @@ def insec_des(request):
+     else:
+         return redirect('login')
+ 
+-@dataclass
+-class TestUser:
+-    admin: int = 0
+-pickled_user = pickle.dumps(TestUser())
+-encoded_user = base64.b64encode(pickled_user)
++encoded_user = base64.b64encode(json.dumps({"admin": 0}).encode())
+ 
+ def insec_des_lab(request):
+     if request.user.is_authenticated:
+@@ -207,9 +201,11 @@ def insec_des_lab(request):
+             token = encoded_user
+             response.set_cookie(key='token',value=token.decode('utf-8'))
+         else:
+-            token = base64.b64decode(token)
+-            admin = pickle.loads(token)
+-            if admin.admin == 1:
++            try:
++                admin = json.loads(base64.b64decode(token))
++            except Exception:
++                admin = {"admin": 0}
++            if isinstance(admin, dict) and admin.get("admin") == 1:
+                 response = render(request,'Lab/insec_des/insec_des_lab.html', {"message":"Welcome Admin, SECRETKEY:ADMIN123"})
+                 return response
+ 
+@@ -951,9 +947,13 @@ def ssrf_lab2(request):
+     elif request.method == "POST":
+         url = request.POST["url"]
+         try:
+-            response = requests.get(url)
++            from introduction.security_fixes import is_safe_external_url, safe_get
++            if not is_safe_external_url(url):
++                return render(request, "Lab/ssrf/ssrf_lab2.html",
++                              {"error": "URL відхилено: дозволені лише зовнішні http(s)-адреси"})
++            response = safe_get(url, timeout=5)
+             return render(request, "Lab/ssrf/ssrf_lab2.html", {"response": response.content.decode()})
+-        except:
++        except Exception:
+             return render(request, "Lab/ssrf/ssrf_lab2.html", {"error": "Invalid URL"})
+ #--------------------------------------- Server-side template injection --------------------------------------#
+ 
+diff --git a/target/pygoat/settings.py b/target/pygoat/settings.py
+index 3ca6e32..7e00e9a 100644
+--- a/target/pygoat/settings.py
++++ b/target/pygoat/settings.py
+@@ -11,7 +11,11 @@ https://docs.djangoproject.com/en/3.0/ref/settings/
+ """
+ 
+ import os
+-import django_heroku
++import os as _os
++try:
++    import django_heroku
++except Exception:
++    django_heroku=None
+ 
+ # Build paths inside the project like this: os.path.join(BASE_DIR, ...)
+ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+@@ -21,14 +25,15 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ # See https://docs.djangoproject.com/en/3.0/howto/deployment/checklist/
+ 
+ # SECURITY WARNING: keep the secret key used in production secret!
+-SECRET_KEY = 'lr66%-a!$km5ed@n5ug!tya5bv!0(yqwa1tn!q%0%3m2nh%oml'
++SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'dev-only-insecure-key-change-me')
++CSRF_LAB_JWT_SECRET = os.environ.get('CSRF_LAB_JWT_SECRET', 'dev-only-lab-secret')
+ 
+ SENSITIVE_DATA = 'FLAGTHATNEEDSTOBEFOUND'
+ 
+ # SECURITY WARNING: don't run with debug turned on in production!
+-DEBUG = True
++DEBUG = os.environ.get('DJANGO_DEBUG', '1') == '1'
+ 
+-ALLOWED_HOSTS = ['pygoat.herokuapp.com', '0.0.0.0.']
++ALLOWED_HOSTS = ['127.0.0.1', 'localhost']
+ 
+ 
+ # Application definition
+diff --git a/target/requirements.secure.txt b/target/requirements.secure.txt
+new file mode 100644
+index 0000000..99652a8
+--- /dev/null
++++ b/target/requirements.secure.txt
+@@ -0,0 +1,14 @@
++Django==4.2.17
++requests==2.32.3
++urllib3==2.2.3
++cryptography==44.0.0
++Pillow==11.0.0
++PyYAML==6.0.2
++Werkzeug==3.1.3
++PyJWT==2.10.1
++certifi==2024.12.14
++idna==3.10
++sqlparse==0.5.3
++oauthlib==3.2.2
++zipp==3.21.0
++django-allauth==65.3.0

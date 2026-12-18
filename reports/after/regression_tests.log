@@ -1,0 +1,69 @@
+Creating test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...
+Found 7 test(s).
+Operations to perform:
+  Synchronize unmigrated apps: allauth, crispy_bootstrap4, crispy_forms, google, messages, staticfiles
+  Apply all migrations: account, admin, auth, contenttypes, introduction, sessions, sites, socialaccount
+Synchronizing apps without migrations:
+  Creating tables...
+    Running deferred SQL...
+Running migrations:
+  Applying contenttypes.0001_initial... OK
+  Applying auth.0001_initial... OK
+  Applying account.0001_initial... OK
+  Applying account.0002_email_max_length... OK
+  Applying admin.0001_initial... OK
+  Applying admin.0002_logentry_remove_auto_add... OK
+  Applying admin.0003_logentry_add_action_flag_choices... OK
+  Applying contenttypes.0002_remove_content_type_name... OK
+  Applying auth.0002_alter_permission_name_max_length... OK
+  Applying auth.0003_alter_user_email_max_length... OK
+  Applying auth.0004_alter_user_username_opts... OK
+  Applying auth.0005_alter_user_last_login_null... OK
+  Applying auth.0006_require_contenttypes_0002... OK
+  Applying auth.0007_alter_validators_add_error_messages... OK
+  Applying auth.0008_alter_user_username_max_length... OK
+  Applying auth.0009_alter_user_last_name_max_length... OK
+  Applying auth.0010_alter_group_name_max_length... OK
+  Applying auth.0011_update_proxy_permissions... OK
+  Applying auth.0012_alter_user_first_name_max_length... OK
+  Applying introduction.0001_initial... OK
+  Applying introduction.0002_auto_20210414_1510... OK
+  Applying introduction.0003_password_user... OK
+  Applying introduction.0004_auto_20210415_1722... OK
+  Applying introduction.0005_auto_20210415_1748... OK
+  Applying introduction.0006_comments... OK
+  Applying introduction.0007_auto_20210418_0022... OK
+  Applying introduction.0008_otp... OK
+  Applying introduction.0009_auto_20210517_2047... OK
+  Applying introduction.0010_authlogin... OK
+  Applying introduction.0011_tickits... OK
+  Applying introduction.0012_alter_tickits_user... OK
+  Applying introduction.0013_alter_comments_id_alter_faang_id_alter_info_id_and_more... OK
+  Applying introduction.0014_sql_lab_table... OK
+  Applying introduction.0015_blogs... OK
+  Applying introduction.0016_alter_blogs_blog_id... OK
+  Applying introduction.0017_cf_user... OK
+  Applying introduction.0018_cf_user_password2... OK
+  Applying introduction.0019_af_admin... OK
+  Applying introduction.0020_af_session_id_alter_af_admin_lockout_cooldown... OK
+  Applying introduction.0021_csrf_user_tbl... OK
+  Applying sessions.0001_initial... OK
+  Applying sites.0001_initial... OK
+  Applying sites.0002_alter_domain_unique... OK
+  Applying socialaccount.0001_initial... OK
+  Applying socialaccount.0002_token_max_lengths... OK
+  Applying socialaccount.0003_extra_data_default_dict... OK
+System check identified no issues (0 silenced).
+test_state_change_requires_post (introduction.tests_security.CSRFTransferTest) ... ok
+test_shell_metacharacters_rejected (introduction.tests_security.CommandInjectionTest) ... ok
+test_arbitrary_code_not_executed (introduction.tests_security.EvalInjectionTest) ... ok
+test_plain_arithmetic_still_works (introduction.tests_security.EvalInjectionTest) ... ok
+test_jwt_secret_not_hardcoded (introduction.tests_security.HardcodedSecretTest) ... ok
+test_forged_admin_token_rejected (introduction.tests_security.InsecureDeserializationTest) ... ok
+test_internal_url_blocked (introduction.tests_security.SSRFTest) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.618s
+
+OK
+Destroying test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...
