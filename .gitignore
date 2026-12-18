@@ -1,0 +1,5 @@
+venv/
+__pycache__/
+*.pyc
+target/db.sqlite3
+target/app.log
